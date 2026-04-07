@@ -1,0 +1,4 @@
+networkx>=2.8
+python-louvain>=0.16
+pandas>=2.0
+numpy>=1.24

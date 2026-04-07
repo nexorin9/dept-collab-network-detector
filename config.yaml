@@ -1,0 +1,41 @@
+# 科室协作网络缺口检测系统配置文件
+# 供 Python 和 Node.js 共用
+
+# 数据配置
+data:
+  # 数据目录（相对于项目根目录）
+  dir: "data/sample"
+  # 输出目录
+  output_dir: "output/"
+
+# 分析参数
+analysis:
+  # 缺口检测阈值（下降百分比，0.3 表示下降 30% 以上触发告警）
+  gap_threshold: 0.3
+  # 基线窗口月数（用于计算历史平均值和标准差）
+  baseline_months: 3
+  # 边权重系数（会诊、转诊、借药的权重比例）
+  edge_weights:
+    consultation: 1.0
+    referral: 1.0
+    lending: 1.0
+
+# 图分析参数
+graph:
+  # Louvain 社区检测 resolution 参数
+  louvain_resolution: 1.0
+  # 正常波动范围（标准差倍数，2 表示 avg - 2*std 为下界）
+  std_multiplier: 2
+
+# Web 服务配置
+web:
+  port: 3000
+  host: "localhost"
+  api_base_url: "http://localhost:3000"
+
+# CLI 配置
+cli:
+  # 报告输出格式
+  report_format: "markdown"
+  # 缺口列表默认显示条数
+  top_gaps_count: 10

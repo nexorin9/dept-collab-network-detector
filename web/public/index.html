@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>科室协作网络缺口检测系统</title>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    :root {
+      --primary-color: #2563eb;
+      --bg-color: #f8fafc;
+      --card-bg: #ffffff;
+      --card-shadow: 0 1px 3px rgba(0,0,0,0.1);
+      --text-primary: #1e293b;
+      --text-secondary: #64748b;
+      --border-color: #e2e8f0;
+      --gap-color: #ef4444;
+      --normal-edge-color: #94a3b8;
+      --node-normal: #3b82f6;
+      --node-gap: #f87171;
+    }
+
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background-color: var(--bg-color);
+      color: var(--text-primary);
+      min-height: 100vh;
+    }
+
+    .dashboard {
+      display: grid;
+      grid-template-areas:
+        "header header"
+        "graph gaps"
+        "legend legend";
+      grid-template-columns: 1fr 380px;
+      grid-template-rows: auto 1fr auto;
+      gap: 16px;
+      padding: 16px;
+      min-height: 100vh;
+    }
+
+    .header {
+      grid-area: header;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 24px;
+      background: var(--card-bg);
+      border-radius: 8px;
+      box-shadow: var(--card-shadow);
+    }
+
+    .header h1 {
+      font-size: 1.25rem;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+
+    .summary-kpis {
+      display: flex;
+      gap: 24px;
+    }
+
+    .kpi {
+      text-align: center;
+      padding: 8px 16px;
+      background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
+      border-radius: 8px;
+      border: 1px solid var(--border-color);
+      min-width: 80px;
+    }
+
+    .kpi-value {
+      font-size: 2rem;
+      font-weight: 800;
+      color: var(--primary-color);
+      line-height: 1.2;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi-value.gap {
+      color: var(--gap-color);
+    }
+
+    .kpi-value.positive {
+      color: #16a34a;
+    }
+
+    .kpi-label {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      margin-top: 4px;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .graph-panel {
+      grid-area: graph;
+      background: var(--card-bg);
+      border-radius: 8px;
+      box-shadow: var(--card-shadow);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .panel-title {
+      padding: 12px 16px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .graph-container {
+      flex: 1;
+      position: relative;
+      min-height: 400px;
+      background: #fafbfc;
+      border: 1px solid var(--border-color);
+      border-radius: 0 0 8px 8px;
+      margin: 0 12px 12px 12px;
+    }
+
+    #graph-svg {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .gaps-panel {
+      grid-area: gaps;
+      background: var(--card-bg);
+      border-radius: 8px;
+      box-shadow: var(--card-shadow);
+      display: flex;
+      flex-direction: column;
+      max-height: calc(100vh - 180px);
+      border: 1px solid var(--border-color);
+    }
+
+    .gaps-table-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 0;
+    }
+
+    .gaps-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8125rem;
+    }
+
+    .gaps-table th {
+      position: sticky;
+      top: 0;
+      background: var(--bg-color);
+      padding: 10px 12px;
+      text-align: left;
+      font-weight: 600;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .gaps-table td {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .gaps-table tr:nth-child(even) {
+      background-color: #f8fafc;
+    }
+
+    .gaps-table tr:hover {
+      background-color: #f1f5f9;
+    }
+
+    .gap-score {
+      color: var(--gap-color);
+      font-weight: 600;
+    }
+
+    .weight-bar {
+      display: inline-block;
+      height: 6px;
+      background: var(--primary-color);
+      border-radius: 3px;
+      margin-right: 6px;
+    }
+
+    .legend {
+      grid-area: legend;
+      background: var(--card-bg);
+      border-radius: 8px;
+      box-shadow: var(--card-shadow);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      flex-wrap: wrap;
+    }
+
+    .legend-section {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .legend-section-title {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      font-weight: 600;
+      margin-right: 4px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8125rem;
+      color: var(--text-secondary);
+    }
+
+    .legend-circle {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .legend-item.clickable {
+      cursor: pointer;
+      padding: 4px 8px;
+      border-radius: 4px;
+      transition: background 0.2s;
+    }
+
+    .legend-item.clickable:hover {
+      background: #f1f5f9;
+    }
+
+    .legend-item.active {
+      background: #e2e8f0;
+    }
+
+    .node.dimmed {
+      opacity: 0.2;
+    }
+
+    .link.dimmed {
+      opacity: 0.1;
+    }
+
+    .node-label.dimmed {
+      opacity: 0.2;
+    }
+
+    .link.gap-edge.highlight {
+      stroke-width: 4px !important;
+      stroke-opacity: 1 !important;
+    }
+
+    .legend-line {
+      width: 24px;
+      height: 3px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    #community-legend {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .tooltip {
+      position: absolute;
+      background: rgba(30, 41, 59, 0.95);
+      color: white;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 0.8125rem;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.2s;
+      z-index: 100;
+      max-width: 200px;
+    }
+
+    .tooltip.visible {
+      opacity: 1;
+    }
+
+    .tooltip-title {
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .tooltip-row {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .node {
+      cursor: pointer;
+      transition: filter 0.2s;
+    }
+
+    .node:hover {
+      filter: brightness(1.2);
+    }
+
+    .node-label {
+      font-size: 11px;
+      fill: var(--text-primary);
+      text-anchor: middle;
+      pointer-events: none;
+    }
+
+    .link {
+      stroke-opacity: 0.6;
+    }
+
+    .link.gap-edge {
+      stroke: var(--gap-color) !important;
+      stroke-opacity: 0.8 !important;
+    }
+
+    .node-details {
+      position: absolute;
+      top: 16px;
+      right: 16px;
+      background: var(--card-bg);
+      border-radius: 8px;
+      box-shadow: var(--card-shadow);
+      padding: 16px;
+      width: 280px;
+      display: none;
+      z-index: 50;
+    }
+
+    .node-details.visible {
+      display: block;
+    }
+
+    .node-details h3 {
+      font-size: 1rem;
+      margin-bottom: 12px;
+      color: var(--text-primary);
+    }
+
+    .node-details .stat-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border-color);
+      font-size: 0.8125rem;
+    }
+
+    .node-details .stat-row:last-child {
+      border-bottom: none;
+    }
+
+    .node-details .stat-label {
+      color: var(--text-secondary);
+    }
+
+    .mini-trend-chart {
+      margin-top: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-color);
+    }
+
+    .mini-trend-chart-title {
+      font-size: 0.75rem;
+      color: var(--text-secondary);
+      margin-bottom: 8px;
+    }
+
+    .mini-trend-svg {
+      width: 100%;
+      height: 50px;
+    }
+
+    .close-btn {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      background: none;
+      border: none;
+      font-size: 1.25rem;
+      cursor: pointer;
+      color: var(--text-secondary);
+    }
+
+    @media (max-width: 1024px) {
+      .dashboard {
+        grid-template-areas:
+          "header"
+          "graph"
+          "gaps"
+          "legend";
+        grid-template-columns: 1fr;
+      }
+
+      .summary-kpis {
+        gap: 16px;
+      }
+
+      .gaps-panel {
+        max-height: 300px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="dashboard">
+    <header class="header">
+      <h1>科室协作网络缺口检测系统</h1>
+      <div style="display:flex;align-items:center;gap:16px;">
+        <button id="reset-filter-btn" onclick="resetFilter()" style="display:none;padding:6px 12px;background:#64748b;color:white;border:none;border-radius:4px;cursor:pointer;font-size:0.75rem;">重置筛选</button>
+        <div class="summary-kpis">
+          <div class="kpi">
+            <div class="kpi-value" id="kpi-nodes">-</div>
+            <div class="kpi-label">科室节点</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-value" id="kpi-edges">-</div>
+            <div class="kpi-label">协作边</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-value" id="kpi-communities">-</div>
+            <div class="kpi-label">社区</div>
+          </div>
+          <div class="kpi">
+            <div class="kpi-value gap" id="kpi-gaps">-</div>
+            <div class="kpi-label">缺口数</div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <section class="graph-panel">
+      <div class="panel-title">协作网络力导向图</div>
+      <div class="graph-container">
+        <svg id="graph-svg"></svg>
+        <div class="tooltip" id="tooltip">
+          <div class="tooltip-title"></div>
+          <div class="tooltip-content"></div>
+        </div>
+      </div>
+      <div class="node-details" id="node-details">
+        <button class="close-btn" onclick="hideNodeDetails()">&times;</button>
+        <h3 id="details-title">科室详情</h3>
+        <div id="details-content"></div>
+      </div>
+    </section>
+
+    <aside class="gaps-panel">
+      <div class="panel-title">缺口科室对 TOP 10</div>
+      <div class="gaps-table-container">
+        <table class="gaps-table">
+          <thead>
+            <tr>
+              <th>科室 A</th>
+              <th>科室 B</th>
+              <th>缺口分数</th>
+              <th>当前权重</th>
+            </tr>
+          </thead>
+          <tbody id="gaps-tbody">
+          </tbody>
+        </table>
+      </div>
+    </aside>
+
+    <footer class="legend">
+      <div class="legend-section">
+        <span class="legend-section-title">社区:</span>
+        <div id="community-legend"></div>
+      </div>
+      <div class="legend-section">
+        <span class="legend-section-title">边类型:</span>
+        <div class="legend-item">
+          <div class="legend-line" style="background: #94a3b8;"></div>
+          <span>正常协作边</span>
+        </div>
+        <div class="legend-item">
+          <div class="legend-line" style="background: #ef4444;"></div>
+          <span>缺口边（下降>30%）</span>
+        </div>
+      </div>
+      <div class="legend-section">
+        <span class="legend-section-title">节点:</span>
+        <div class="legend-item">
+          <span>大小=连接数</span>
+        </div>
+      </div>
+    </footer>
+  </div>
+
+  <script>
+    const API_BASE = 'http://localhost:3000';
+    const GAP_THRESHOLD = 0.3;
+
+    let graphData = { nodes: [], edges: [], communities: [], deptTrends: {} };
+    let simulation = null;
+    let currentFilter = null; // { communityId: number } or null
+    let nodeElements = null;
+    let linkElements = null;
+    let labelElements = null;
+
+    // Color scale for communities
+    const communityColors = d3.schemeCategory10;
+
+    async function loadData() {
+      try {
+        const [graphRes, summaryRes, gapsRes] = await Promise.all([
+          fetch(`${API_BASE}/api/graph`),
+          fetch(`${API_BASE}/api/summary`),
+          fetch(`${API_BASE}/api/gaps`)
+        ]);
+
+        if (!graphRes.ok) {
+          throw new Error('请先运行分析或启动服务');
+        }
+
+        const apiGraphData = await graphRes.json();
+        const summaryData = await summaryRes.json();
+        const gapsData = await gapsRes.json();
+
+        // Store graph data with communities and trends
+        graphData = {
+          nodes: apiGraphData.nodes || [],
+          edges: apiGraphData.edges || [],
+          communities: apiGraphData.communities || [],
+          deptTrends: apiGraphData.deptTrends || {}
+        };
+
+        updateKPIs(summaryData);
+        renderCommunityLegend(graphData.communities || []);
+        renderGapsTable(gapsData.gaps || []);
+        renderGraph(graphData);
+
+      } catch (error) {
+        console.error('加载数据失败:', error);
+        document.getElementById('kpi-nodes').textContent = '!';
+        document.getElementById('kpi-edges').textContent = '!';
+        document.querySelector('.graph-container').innerHTML =
+          `<div style="display:flex;align-items:center;justify-content:center;height:100%;color:var(--text-secondary);">
+            数据加载失败: ${error.message}<br>
+            请确保后端服务已启动 (npx ts-node src/server.ts)
+          </div>`;
+      }
+    }
+
+    function updateKPIs(summary) {
+      document.getElementById('kpi-nodes').textContent = summary.nodeCount || 0;
+      document.getElementById('kpi-edges').textContent = summary.edgeCount || 0;
+      document.getElementById('kpi-communities').textContent = summary.communityCount || 0;
+      document.getElementById('kpi-gaps').textContent = summary.gapCount || 0;
+    }
+
+    function renderCommunityLegend(communities) {
+      const legendContainer = document.getElementById('community-legend');
+
+      if (!communities || communities.length === 0) {
+        legendContainer.innerHTML = '<span style="font-size:0.75rem;color:var(--text-secondary);">暂无社区数据</span>';
+        return;
+      }
+
+      // Sort communities by ID for consistent display
+      const sortedCommunities = [...communities].sort((a, b) => a.id - b.id);
+
+      legendContainer.innerHTML = sortedCommunities.map(comm => `
+        <div class="legend-item clickable" data-community="${comm.id}" onclick="filterByCommunity(${comm.id})">
+          <div class="legend-circle" style="background: ${communityColors[comm.id % 10]};"></div>
+          <span>社区${comm.id} (${comm.size}个科室)</span>
+        </div>
+      `).join('');
+    }
+
+    function renderGapsTable(gaps) {
+      const tbody = document.getElementById('gaps-tbody');
+      const topGaps = gaps
+        .filter(g => g.gap_score < -GAP_THRESHOLD)
+        .sort((a, b) => a.gap_score - b.gap_score)
+        .slice(0, 10);
+
+      if (topGaps.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--text-secondary);">暂无严重缺口</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = topGaps.map(gap => `
+        <tr>
+          <td>${gap.dept_a}</td>
+          <td>${gap.dept_b}</td>
+          <td class="gap-score">${gap.gap_score.toFixed(2)}</td>
+          <td><span class="weight-bar" style="width:${Math.max(10, gap.current_weight)}px;"></span>${gap.current_weight.toFixed(0)}</td>
+        </tr>
+      `).join('');
+    }
+
+    function renderGraph(data) {
+      graphData = data;
+
+      const container = document.querySelector('.graph-container');
+      const svg = d3.select('#graph-svg');
+      svg.selectAll('*').remove();
+
+      const width = container.clientWidth;
+      const height = container.clientHeight || 400;
+
+      svg.attr('viewBox', [0, 0, width, height]);
+
+      // Add zoom behavior
+      const g = svg.append('g');
+
+      const zoom = d3.zoom()
+        .scaleExtent([0.3, 3])
+        .on('zoom', (event) => {
+          g.attr('transform', event.transform);
+        });
+
+      svg.call(zoom);
+
+      // Create edges and nodes
+      const edges = data.edges || [];
+      const nodes = data.nodes || [];
+
+      if (nodes.length === 0) {
+        svg.append('text')
+          .attr('x', width / 2)
+          .attr('y', height / 2)
+          .attr('text-anchor', 'middle')
+          .attr('fill', '#64748b')
+          .text('暂无数据');
+        return;
+      }
+
+      // Compute degree for each node
+      const degreeMap = {};
+      nodes.forEach(n => degreeMap[n.id] = 0);
+      edges.forEach(e => {
+        if (degreeMap[e.source] !== undefined) degreeMap[e.source]++;
+        if (degreeMap[e.target] !== undefined) degreeMap[e.target]++;
+      });
+
+      // Create links with proper references
+      const links = edges.map(e => ({
+        ...e,
+        source: e.source,
+        target: e.target
+      }));
+
+      // Create simulation
+      simulation = d3.forceSimulation(nodes)
+        .force('link', d3.forceLink(links).id(d => d.id).distance(100).strength(0.5))
+        .force('charge', d3.forceManyBody().strength(-300))
+        .force('center', d3.forceCenter(width / 2, height / 2))
+        .force('collision', d3.forceCollide().radius(30));
+
+      // Draw links
+      linkElements = g.append('g')
+        .selectAll('line')
+        .data(links)
+        .join('line')
+        .attr('class', d => d.is_gap ? 'link gap-edge' : 'link')
+        .attr('stroke', d => d.is_gap ? '#ef4444' : '#94a3b8')
+        .attr('stroke-width', d => Math.sqrt(d.weight) / 2)
+        .on('mouseover', function(event, d) {
+          if (d.is_gap) {
+            d3.select(this).classed('highlight', true);
+          }
+        })
+        .on('mouseout', function(event, d) {
+          d3.select(this).classed('highlight', false);
+        });
+
+      // Draw nodes
+      nodeElements = g.append('g')
+        .selectAll('circle')
+        .data(nodes)
+        .join('circle')
+        .attr('class', 'node')
+        .attr('r', d => Math.max(8, Math.min(20, (degreeMap[d.id] || 0) * 3 + 8)))
+        .attr('fill', d => communityColors[d.community % 10])
+        .call(d3.drag()
+          .on('start', dragstarted)
+          .on('drag', dragged)
+          .on('end', dragended));
+
+      // Add labels
+      labelElements = g.append('g')
+        .selectAll('text')
+        .data(nodes)
+        .join('text')
+        .attr('class', 'node-label')
+        .text(d => d.name || d.id)
+        .attr('dy', d => Math.max(8, Math.min(20, (degreeMap[d.id] || 0) * 3 + 8)) + 12);
+
+      // Tooltip events
+      const tooltip = document.getElementById('tooltip');
+
+      nodeElements.on('mouseover', (event, d) => {
+        const neighbors = links
+          .filter(l => l.source.id === d.id || l.target.id === d.id)
+          .map(l => l.source.id === d.id ? l.target.id : l.source.id);
+
+        tooltip.querySelector('.tooltip-title').textContent = d.name || d.id;
+        tooltip.querySelector('.tooltip-content').innerHTML = `
+          <div class="tooltip-row"><span>连接数:</span><span>${degreeMap[d.id] || 0}</span></div>
+          <div class="tooltip-row"><span>所属社区:</span><span>${d.community}</span></div>
+          <div class="tooltip-row"><span>邻接科室:</span><span>${neighbors.length}个</span></div>
+        `;
+        tooltip.classList.add('visible');
+      })
+      .on('mousemove', (event) => {
+        const rect = container.getBoundingClientRect();
+        tooltip.style.left = (event.clientX - rect.left + 10) + 'px';
+        tooltip.style.top = (event.clientY - rect.top - 10) + 'px';
+      })
+      .on('mouseout', () => {
+        tooltip.classList.remove('visible');
+      })
+      .on('click', (event, d) => {
+        showNodeDetails(d, degreeMap, links);
+      });
+
+      // Update positions on tick
+      simulation.on('tick', () => {
+        linkElements
+          .attr('x1', d => d.source.x)
+          .attr('y1', d => d.source.y)
+          .attr('x2', d => d.target.x)
+          .attr('y2', d => d.target.y);
+
+        nodeElements
+          .attr('cx', d => d.x)
+          .attr('cy', d => d.y);
+
+        labelElements
+          .attr('x', d => d.x)
+          .attr('y', d => d.y);
+      });
+
+      function dragstarted(event) {
+        if (!event.active) simulation.alphaTarget(0.3).restart();
+        event.subject.fx = event.subject.x;
+        event.subject.fy = event.subject.y;
+      }
+
+      function dragged(event) {
+        event.subject.fx = event.x;
+        event.subject.fy = event.y;
+      }
+
+      function dragended(event) {
+        if (!event.active) simulation.alphaTarget(0);
+        event.subject.fx = null;
+        event.subject.fy = null;
+      }
+
+      // Apply any active filter
+      if (currentFilter !== null) {
+        applyFilter(currentFilter);
+      }
+    }
+
+    function filterByCommunity(communityId) {
+      // Toggle if same community clicked
+      if (currentFilter === communityId) {
+        resetFilter();
+        return;
+      }
+
+      currentFilter = communityId;
+      document.getElementById('reset-filter-btn').style.display = 'block';
+
+      // Update legend active state
+      document.querySelectorAll('.legend-item.clickable').forEach(item => {
+        item.classList.remove('active');
+        if (parseInt(item.dataset.community) === communityId) {
+          item.classList.add('active');
+        }
+      });
+
+      applyFilter(communityId);
+    }
+
+    function applyFilter(communityId) {
+      if (!nodeElements || !linkElements || !labelElements) return;
+
+      const nodes = graphData.nodes || [];
+      const edges = graphData.edges || [];
+
+      // Find nodes in the selected community
+      const nodesInCommunity = new Set(
+        nodes.filter(n => n.community === communityId).map(n => n.id)
+      );
+
+      // Find edges connected to nodes in community
+      const edgesInCommunity = new Set();
+      edges.forEach(e => {
+        if (nodesInCommunity.has(e.source) || nodesInCommunity.has(e.target)) {
+          edgesInCommunity.add(e);
+        }
+      });
+
+      // Dim nodes not in community
+      nodeElements.classed('dimmed', d => !nodesInCommunity.has(d.id));
+      labelElements.classed('dimmed', d => !nodesInCommunity.has(d.id));
+
+      // Dim links not connected to community nodes
+      linkElements.classed('dimmed', d => {
+        const sourceId = typeof d.source === 'object' ? d.source.id : d.source;
+        const targetId = typeof d.target === 'object' ? d.target.id : d.target;
+        return !nodesInCommunity.has(sourceId) && !nodesInCommunity.has(targetId);
+      });
+    }
+
+    function resetFilter() {
+      currentFilter = null;
+      document.getElementById('reset-filter-btn').style.display = 'none';
+
+      // Remove active state from legend
+      document.querySelectorAll('.legend-item.clickable').forEach(item => {
+        item.classList.remove('active');
+      });
+
+      if (nodeElements) nodeElements.classed('dimmed', false);
+      if (labelElements) labelElements.classed('dimmed', false);
+      if (linkElements) linkElements.classed('dimmed', false);
+    }
+
+    function showNodeDetails(node, degreeMap, links) {
+      const details = document.getElementById('node-details');
+      const title = document.getElementById('details-title');
+      const content = document.getElementById('details-content');
+
+      title.textContent = node.name || node.id;
+
+      const neighbors = links
+        .filter(l => l.source.id === node.id || l.target.id === node.id)
+        .map(l => {
+          const other = l.source.id === node.id ? l.target : l.source;
+          return { name: other.name || other.id, weight: l.weight, is_gap: l.is_gap };
+        })
+        .sort((a, b) => b.weight - a.weight);
+
+      // Get monthly trend data for this department
+      const trendData = graphData.deptTrends?.[node.id];
+      const miniChartHTML = buildMiniTrendChart(trendData);
+
+      content.innerHTML = `
+        <div class="stat-row">
+          <span class="stat-label">所属社区</span>
+          <span>${node.community}</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">连接数</span>
+          <span>${degreeMap[node.id] || 0}</span>
+        </div>
+        <div class="stat-row">
+          <span class="stat-label">邻接科室</span>
+          <span>${neighbors.length}个</span>
+        </div>
+        <div style="margin-top:8px;font-size:0.75rem;color:var(--text-secondary);">协作详情:</div>
+        ${neighbors.slice(0, 5).map(n => `
+          <div class="stat-row" style="font-size:0.75rem;">
+            <span class="stat-label" style="color:${n.is_gap ? 'var(--gap-color)' : 'inherit'}">${n.name}</span>
+            <span>${n.weight.toFixed(0)}</span>
+          </div>
+        `).join('')}
+        ${miniChartHTML}
+      `;
+
+      details.classList.add('visible');
+    }
+
+    function buildMiniTrendChart(trendData) {
+      if (!trendData || !trendData.months || trendData.months.length === 0) {
+        return '<div class="mini-trend-chart"><div class="mini-trend-chart-title">近6个月协作趋势</div><div style="font-size:0.75rem;color:var(--text-secondary);">暂无趋势数据</div></div>';
+      }
+
+      const { months, weights } = trendData;
+      const svgWidth = 230;
+      const svgHeight = 50;
+      const padding = { top: 5, right: 5, bottom: 5, left: 5 };
+
+      // Normalize data for SVG coordinates
+      const maxWeight = Math.max(...weights, 1);
+      const minWeight = Math.min(...weights, 0);
+      const range = maxWeight - minWeight || 1;
+
+      const xStep = (svgWidth - padding.left - padding.right) / Math.max(months.length - 1, 1);
+
+      // Build polyline points
+      const points = months.map((m, i) => {
+        const x = padding.left + i * xStep;
+        const y = svgHeight - padding.bottom - ((weights[i] - minWeight) / range) * (svgHeight - padding.top - padding.bottom);
+        return `${x},${y}`;
+      }).join(' ');
+
+      // Build X axis labels (show last 3 months)
+      const labelIndices = [];
+      if (months.length > 3) {
+        labelIndices.push(0);
+        labelIndices.push(Math.floor(months.length / 2));
+        labelIndices.push(months.length - 1);
+      } else {
+        for (let i = 0; i < months.length; i++) labelIndices.push(i);
+      }
+
+      const labels = labelIndices.map(i => {
+        const x = padding.left + i * xStep;
+        const monthLabel = months[i].substring(5); // Remove year prefix
+        return `<text x="${x}" y="${svgHeight}" text-anchor="middle" font-size="8" fill="#64748b">${monthLabel}</text>`;
+      }).join('');
+
+      return `
+        <div class="mini-trend-chart">
+          <div class="mini-trend-chart-title">近6个月协作趋势</div>
+          <svg class="mini-trend-svg" viewBox="0 0 ${svgWidth} ${svgHeight}">
+            <!-- Grid line -->
+            <line x1="${padding.left}" y1="${svgHeight - padding.bottom}" x2="${svgWidth - padding.right}" y2="${svgHeight - padding.bottom}" stroke="#e2e8f0" stroke-width="1"/>
+            <!-- Trend line -->
+            <polyline points="${points}" fill="none" stroke="#3b82f6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+            <!-- Data points -->
+            ${months.map((m, i) => {
+              const x = padding.left + i * xStep;
+              const y = svgHeight - padding.bottom - ((weights[i] - minWeight) / range) * (svgHeight - padding.top - padding.bottom);
+              return `<circle cx="${x}" cy="${y}" r="3" fill="#3b82f6"/>`;
+            }).join('')}
+            <!-- X axis labels -->
+            ${labels}
+          </svg>
+        </div>
+      `;
+    }
+
+    function hideNodeDetails() {
+      document.getElementById('node-details').classList.remove('visible');
+    }
+
+    // Initial load
+    loadData();
+
+    // Resize handler
+    window.addEventListener('resize', () => {
+      if (graphData.nodes.length > 0) {
+        renderGraph(graphData);
+      }
+    });
+  </script>
+</body>
+</html>
